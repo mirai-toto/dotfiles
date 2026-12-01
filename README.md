@@ -186,6 +186,17 @@ Scripts deployed to `~/.local/bin/` with execute permissions:
 | `zoxide_openfiles_nvim.sh` | Find any file via zoxide and open in Neovim (`nzo`)          |
 | `glf` / `glab-failed-logs` | Print failed GitLab job traces ([guide](docs/glab-failed-logs/README.md)) |
 | `ortie-connect`            | Authorize an Ortie account using the browser redirect URL    |
+| `win-notify`               | Send native Windows notifications from WSL without PowerShell modules |
+
+### Windows notifications from WSL
+
+```bash
+win-notify "Build finished" "All checks passed."
+```
+
+Requires Windows PowerShell (`powershell.exe`) on the WSL PATH and Windows interop enabled. The helper uses Windows' built-in toast API, not BurntToast. On first use it registers **WSL Notifications** under the current Windows user's `HKCU\Software\Classes\AppUserModelId\Dotfiles.WSLNotify` key; no administrator access or Windows-side script installation is needed. Windows notification settings and Do Not Disturb still control delivery. A successful exit means Windows accepted the request, not that a banner was visibly displayed. Notifications have no click action.
+
+Deploy only this command with `chezmoi apply ~/.local/bin/win-notify`. Run isolated checks with `bash tests/win-notify.sh`.
 
 ---
 

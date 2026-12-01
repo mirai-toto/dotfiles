@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Send a native Windows toast from WSL without PowerShell modules.
+set -euo pipefail
+
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+  printf 'Usage: win-notify "Title" "Message"\n'
+  exit 0
+fi
+if [[ $# != 2 ]]; then
+  printf 'Usage: win-notify "Title" "Message"\n' >&2
+  exit 2
+fi
+if ! command -v powershell.exe >/dev/null 2>&1; then
+  printf 'win-notify: Windows PowerShell is unavailable; enable WSL Windows interop.\n' >&2
+  exit 1
+fi
+
+# Encode user text as data, never as PowerShell source or XML markup.
+title=$(printf '%s' "$1" | base64 -w 0)
+message=$(printf '%s' "$2" | base64 -w 0)
+script=$(
+  printf "\$title = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('%s'))\n" "$title"
+  printf "\$message = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('%s'))\n" "$message"
+  cat <<'POWERSHELL'
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+try {
+    # Per-user registration persists locally; no administrator access required.
+    [string]$appId = 'Dotfiles.WSLNotify'
+    [string]$key = "HKCU:\Software\Classes\AppUserModelId\$appId"
+    New-Item -Path $key -Force | Out-Null
+    New-ItemProperty -Path $key -Name DisplayName -Value 'WSL Notifications' -PropertyType String -Force | Out-Null
+    New-ItemProperty -Path $key -Name ShowInSettings -Value 1 -PropertyType DWord -Force | Out-Null
+
+    [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+    [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+    $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId)
+    $xml = [Windows.Data.Xml.Dom.XmlDocument]::new()
+    $xml.LoadXml('<toast><visual><binding template="ToastGeneric"><text/><text/></binding></visual></toast>')
+    $nodes = $xml.GetElementsByTagName('text')
+    $nodes.Item(0).InnerText = $title
+    $nodes.Item(1).InnerText = $message
+    $toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
+    $notifier.Show($toast)
+    # A new identity has no notification settings until its first submission.
+    if ($notifier.get_Setting().ToString() -ne 'Enabled') {
+        throw "Notifications are disabled: $($notifier.get_Setting()). Check Windows notification settings."
+    }
+} catch {
+    [Console]::Error.WriteLine("win-notify: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))")
+    exit 1
+}
+POWERSHELL
+)
+
+# Windows PowerShell expects UTF-16LE for -EncodedCommand.
+encoded=$(printf '%s' "$script" | iconv -f UTF-8 -t UTF-16LE | base64 -w 0)
+exec powershell.exe -NoLogo -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand "$encoded"
