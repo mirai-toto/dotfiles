@@ -11,5 +11,5 @@ if ! flock -n 9; then
 fi
 
 export GIT_TERMINAL_PROMPT=0
-"$HOME/.local/bin/dotfiles-sync" publish
-"$HOME/.local/bin/dotfiles-sync" apply
+export DOTFILES_SYNC_TRIGGER=automatic
+"$HOME/.local/bin/dotfiles-sync"

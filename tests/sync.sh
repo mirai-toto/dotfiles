@@ -7,6 +7,8 @@ public_repo=$(dirname "$(dirname "$(realpath "$0")")")
 temporary=$(mktemp -d "${TMPDIR:-/tmp/opencode}/dotfiles-sync-test.XXXXXX")
 trap 'rm -rf -- "$temporary"' EXIT
 export HOME="$temporary/home" TRACE="$temporary/trace" STATE="$temporary/state"
+export XDG_CACHE_HOME="$temporary/cache"
+unset DOTFILES_SYNC_TRIGGER
 mkdir -p "$HOME/.config/chezmoi/profiles" "$temporary/bin" "$STATE"
 export PATH="$temporary/bin:$PATH"
 
@@ -17,6 +19,10 @@ shift 2 # -C repo
 if [ "${1:-}" = -c ]; then shift 2; fi
 printf 'git %s\n' "$*" >> "$TRACE"
 case "$1" in
+add)
+  # Real git consumes piped pathspecs; avoid a timing-dependent SIGPIPE in tests.
+  if [[ " $* " == *' --pathspec-from-file=- '* ]]; then cat > /dev/null; fi
+  ;;
 diff)
   if [ "${STAGED:-0}" = 1 ]; then exit 1; fi
   if [ -f "$STATE/captured" ] && [ "${CHANGED:-1}" = 1 ]; then exit 1; fi
@@ -53,6 +59,7 @@ chmod +x "$temporary/bin/"*
 reset_case() {
   : > "$TRACE"
   rm -f "$STATE/captured"
+  rm -f "$XDG_CACHE_HOME"/dotfiles-sync/*.log
   unset STAGED CHANGED NO_UPSTREAM AHEAD PULL_FAIL PUSH_FAIL CAPTURE_FAIL APPLY_FAIL
 }
 
@@ -144,6 +151,7 @@ for repo in "$temporary/public" "$temporary/private"; do
     cat > "$repo/$action.sh" <<'EOF'
 #!/bin/bash
 printf '%s/%s\n' "$(basename "$(dirname "$0")")" "$(basename "$0")" >> "$TRACE"
+printf 'Repository output remains on the terminal.\n'
 exit "${ACTION_FAIL:-0}"
 EOF
   done
@@ -153,13 +161,99 @@ for action in publish apply; do
   bash "$public_repo/private_dot_local/bin/executable_dotfiles-sync" "$action"
   printf 'public/%s.sh\nprivate/%s.sh\n' "$action" "$action" > "$temporary/expected"
   diff -u "$temporary/expected" "$TRACE"
+  logs=("$XDG_CACHE_HOME"/dotfiles-sync/*.log)
+  test "${#logs[@]}" -eq 1
+  log=${logs[0]}
+  test "$(stat -c %a "$log")" = 600
+  test "$(stat -c %a "$(dirname "$log")")" = 700
+  grep -q ' RUN_START .*trigger=manual' "$log"
+  grep -q "user=$(id -un)" "$log"
+  grep -q "uid=$(id -u)" "$log"
+  grep -q 'host=' "$log"
+  test "$(grep -c ' COMMAND_START ' "$log")" -eq 2
+  test "$(grep -c ' COMMAND_END .*status=success exit_code=0' "$log")" -eq 2
+  grep -q '^....-..-..T..:..:..Z RUN_END status=success exit_code=0 duration_seconds=' "$log"
+  grep -q "public/$action.sh" "$log"
+  grep -q "private/$action.sh" "$log"
+  if grep -q 'Repository output remains' "$log"; then exit 1; fi
 done
 reset_case
-export ACTION_FAIL=1
+export ACTION_FAIL=23
 expect_failure "$public_repo/private_dot_local/bin/executable_dotfiles-sync" publish
 assert_absent 'private/'
+log=("$XDG_CACHE_HOME"/dotfiles-sync/*.log)
+grep -q ' COMMAND_END .*status=failure exit_code=23' "${log[0]}"
+grep -q ' RUN_END status=failure exit_code=23' "${log[0]}"
+test "$(grep -c ' COMMAND_START ' "${log[0]}")" -eq 1
+if bash "$public_repo/private_dot_local/bin/executable_dotfiles-sync" publish > /dev/null 2>&1; then
+  echo 'Expected nonzero status to be preserved.' >&2
+  exit 1
+else
+  test "$?" -eq 23
+fi
 unset ACTION_FAIL
 reset_case
 expect_failure "$public_repo/private_dot_local/bin/executable_dotfiles-sync" save
 test ! -s "$TRACE"
+test -z "$(find "$XDG_CACHE_HOME/dotfiles-sync" -name '*.log' -print -quit)"
+
+# Discovery failures are recorded even before a repository command starts.
+reset_case
+ln -s "$temporary/missing" "$HOME/.config/dotfiles/profiles.d/broken"
+expect_failure "$public_repo/private_dot_local/bin/executable_dotfiles-sync" apply
+log=("$XDG_CACHE_HOME"/dotfiles-sync/*.log)
+grep -q ' RUN_END status=failure exit_code=1' "${log[0]}"
+if grep -q ' COMMAND_START ' "${log[0]}"; then exit 1; fi
+rm "$HOME/.config/dotfiles/profiles.d/broken"
+
+# No-argument sync publishes every repo before applying any repo, in one log.
+reset_case
+bash "$public_repo/private_dot_local/bin/executable_dotfiles-sync"
+printf 'public/publish.sh\nprivate/publish.sh\npublic/apply.sh\nprivate/apply.sh\n' > "$temporary/expected"
+diff -u "$temporary/expected" "$TRACE"
+logs=("$XDG_CACHE_HOME"/dotfiles-sync/*.log)
+test "${#logs[@]}" -eq 1
+grep -q ' RUN_START action=full .*trigger=manual' "${logs[0]}"
+test "$(grep -c ' PHASE_END .*status=success' "${logs[0]}")" -eq 2
+test "$(grep -c ' COMMAND_START ' "${logs[0]}")" -eq 4
+
+# Missing apply scripts block publishing before any repository changes occur.
+reset_case
+mv "$temporary/private/apply.sh" "$temporary/private/apply.sh.saved"
+expect_failure "$public_repo/private_dot_local/bin/executable_dotfiles-sync"
+test ! -s "$TRACE"
+mv "$temporary/private/apply.sh.saved" "$temporary/private/apply.sh"
+
+# Automatic full cycles have one log and an explicit origin label.
+reset_case
+mkdir -p "$HOME/.local/bin" "$temporary/runtime"
+export XDG_RUNTIME_DIR="$temporary/runtime"
+cp "$public_repo/private_dot_local/bin/executable_dotfiles-sync" "$HOME/.local/bin/dotfiles-sync"
+chmod +x "$HOME/.local/bin/dotfiles-sync"
+bash "$public_repo/private_dot_local/bin/executable_dotfiles-auto-sync"
+logs=("$XDG_CACHE_HOME"/dotfiles-sync/*.log)
+test "${#logs[@]}" -eq 1
+diff -u "$temporary/expected" "$TRACE"
+for log in "${logs[@]}"; do
+  grep -q ' RUN_START .*trigger=automatic' "$log"
+  grep -q ' RUN_START action=full ' "$log"
+  grep -q ' RUN_END status=success exit_code=0' "$log"
+done
+
+# A failed automatic publish never proceeds to apply.
+reset_case
+export ACTION_FAIL=23
+expect_failure "$public_repo/private_dot_local/bin/executable_dotfiles-auto-sync"
+assert_absent 'apply.sh'
+log=("$XDG_CACHE_HOME"/dotfiles-sync/*.log)
+grep -q ' PHASE_END action=publish status=failure exit_code=23' "${log[0]}"
+if grep -q ' PHASE_START action=apply' "${log[0]}"; then exit 1; fi
+unset ACTION_FAIL
+
+# Overlap skips still run no repository commands (reported in the journal).
+reset_case
+flock "$XDG_RUNTIME_DIR/dotfiles-auto-sync.lock" \
+  bash "$public_repo/private_dot_local/bin/executable_dotfiles-auto-sync"
+test ! -s "$TRACE"
 echo 'PASS: dotfiles-sync discovery, actions, and failure handling'
+echo 'PASS: sync log metadata, permissions, statuses, discovery failures, and automatic origin'

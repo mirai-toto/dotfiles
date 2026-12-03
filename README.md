@@ -70,11 +70,36 @@ Capture edited live files and publish them (machine → repo):
 To sync this repository and all registered private dotfiles profiles from anywhere, use the installed `dotfiles-sync` command:
 
 ```bash
+dotfiles-sync          # full cycle: publish all repos, then apply all repos
 dotfiles-sync publish  # capture, commit, pull with rebase, and push each repo
 dotfiles-sync apply    # deploy each current checkout locally (no Git operations)
 ```
 
 Each private installer registers its checkout as a symlink under `~/.config/dotfiles/profiles.d/` (for example, `foo -> /path/to/foo-repo`). The wrapper scans those symlinks and runs each repo's `publish.sh` or `apply.sh`. It does not depend on memo shortcuts or chezmoi profile configs. Each `publish.sh` stages only chezmoi-managed files, including private memo files. Failures stop the command, so earlier repos may already have been pushed when a later repo fails. Update all registered repos together before deploying the new wrapper; `save` and `save.sh` have been replaced by `publish` and `publish.sh`.
+
+With no arguments, `dotfiles-sync` **commits and pushes** managed changes in all
+registered repos before applying any of them. A failed publish prevents the
+entire apply phase; earlier repos may already have been published. Required
+scripts are checked before the first publish. Explicit actions still run only
+that phase. Automatic syncing calls the same no-argument full-cycle command.
+
+Every valid `dotfiles-sync` invocation writes its own owner-only
+log in `${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles-sync/` and prints the log path.
+Logs record UTC timestamps, the operating-system user/UID and host, origin
+(`manual` by default, `automatic` from `dotfiles-auto-sync`), process IDs, each
+invoked repository script, durations in seconds, and success/failure exit codes.
+A full cycle has one log with `action=full` and separate publish/apply phase events.
+Discovery failures are logged too; a failed repository stops subsequent ones.
+Fields are shell-escaped to keep paths and unusual characters unambiguous.
+
+Logs deliberately omit environment dumps, shell tracing, command output, and
+managed file contents. The command recorded is `bash /path/to/publish.sh` or
+`apply.sh`, not every internal Git/chezmoi command. Normal terminal output is
+unchanged; automatic-run output remains available in the systemd journal.
+The origin is a caller-supplied label, not an authentication/audit guarantee.
+Logs are retained until you remove them; they are cache files, not synced
+dotfiles. SIGINT/SIGTERM are logged when handled; abrupt process termination
+(such as SIGKILL or power loss) can leave a log without a `RUN_END` entry.
 
 Zsh completes `dotfiles-sync` with `publish` and `apply`. An optional systemd user timer can run `publish` followed by `apply` two minutes after the user manager starts and every three hours thereafter. **It is installed but not enabled automatically:** unattended `publish` commits and pushes live changes, so first publish migration commits, verify private profiles in a fresh shell, and check that managed destinations do not overlap. To run at WSL boot rather than only after login, enable user lingering; then enable the timer:
 

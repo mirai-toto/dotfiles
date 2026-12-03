@@ -4,7 +4,54 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: dotfiles-sync {publish|apply}"
+  echo "Usage: dotfiles-sync [publish|apply]"
+  echo "Without arguments: publish all repos (commit and push), then apply all repos."
+}
+
+log_event() {
+  local event=$1 field
+  shift
+  {
+    printf '%s %s' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$event"
+    for field in "$@"; do
+      printf ' %q' "$field"
+    done
+    printf '\n'
+  } >> "$log_file"
+}
+
+finish_log() {
+  local status=$1 result=success
+  trap - EXIT
+  [ "$status" -eq 0 ] || result=failure
+  if [ -n "$active_command" ]; then
+    log_event COMMAND_END "command=$active_command" "status=$result" \
+      "exit_code=$status" "duration_seconds=$((SECONDS - command_started))" || true
+  fi
+  if [ -n "$active_phase" ]; then
+    log_event PHASE_END "action=$active_phase" "status=$result" \
+      "exit_code=$status" "duration_seconds=$((SECONDS - phase_started))" || true
+  fi
+  log_event RUN_END "status=$result" "exit_code=$status" \
+    "duration_seconds=$((SECONDS - run_started))" || true
+  exit "$status"
+}
+
+start_log() {
+  local action=$1 log_dir
+  log_dir="${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles-sync"
+  # Logs contain local user and checkout paths, not script output or secrets.
+  mkdir -p -m 700 "$log_dir"
+  chmod 700 "$log_dir"
+  log_file=$(mktemp "$log_dir/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX.log")
+  run_started=$SECONDS
+  trap 'finish_log "$?"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  log_event RUN_START "action=$action" "user=$(id -un)" "uid=$(id -u)" \
+    "host=$(hostname)" "trigger=${DOTFILES_SYNC_TRIGGER:-manual}" \
+    "pid=$$" "parent_pid=$PPID" "cwd=$PWD"
+  printf 'Sync log: %s\n' "$log_file" >&2
 }
 
 public_repo_path() {
@@ -24,7 +71,7 @@ public_repo_path() {
 }
 
 registered_repo_path() {
-  local registration=$1 action=$2
+  local registration=$1
   local profile=${registration##*/}
   local repo
   if [ ! -L "$registration" ] || [ ! -d "$registration" ]; then
@@ -33,7 +80,7 @@ registered_repo_path() {
   fi
   repo=$(realpath "$registration")
   if [ ! -f "$repo/profile-id" ] ||
-    [ "$(cat "$repo/profile-id")" != "$profile" ] || [ ! -f "$repo/$action.sh" ]; then
+    [ "$(cat "$repo/profile-id")" != "$profile" ]; then
     echo "Invalid private profile registration: $registration" >&2
     return 1
   fi
@@ -42,34 +89,63 @@ registered_repo_path() {
 
 run_action() {
   local repo=$1 action=$2
+  printf -v active_command 'bash %q' "$repo/$action.sh"
+  command_started=$SECONDS
+  log_event COMMAND_START "command=$active_command"
   bash "$repo/$action.sh"
+  log_event COMMAND_END "command=$active_command" "status=success" \
+    "exit_code=0" "duration_seconds=$((SECONDS - command_started))"
+  active_command=
 }
 
 main() {
-  local action registration repo public_repo
-  local -a repos
-  case "${1:-}" in
-  publish | apply) action=$1 ;;
-  -h | --help) usage; return 0 ;;
-  *) usage >&2; return 2 ;;
-  esac
-  if [ "$#" -ne 1 ]; then
+  local action registration repo public_repo mode=full
+  local -a repos actions=(publish apply)
+  if [ "$#" -gt 1 ]; then
     usage >&2
     return 2
   fi
+  if [ "$#" -eq 1 ]; then
+    case "$1" in
+    publish | apply) mode=$1; actions=("$1") ;;
+    -h | --help) usage; return 0 ;;
+    *) usage >&2; return 2 ;;
+    esac
+  fi
+
+  start_log "$mode"
 
   # The public repo uses chezmoi; private installers register their checkout symlinks.
   public_repo=$(public_repo_path)
   repos=("$public_repo")
   for registration in "$HOME"/.config/dotfiles/profiles.d/*; do
     [ -e "$registration" ] || [ -L "$registration" ] || continue
-    repo=$(registered_repo_path "$registration" "$action")
+    repo=$(registered_repo_path "$registration")
     repos+=("$repo")
   done
 
+  # Validate every requested script before publishing anything in a full cycle.
   for repo in "${repos[@]}"; do
-    run_action "$repo" "$action"
+    for action in "${actions[@]}"; do
+      if [ ! -f "$repo/$action.sh" ]; then
+        echo "Missing action script: $repo/$action.sh" >&2
+        return 1
+      fi
+    done
+  done
+
+  for action in "${actions[@]}"; do
+    active_phase=$action
+    phase_started=$SECONDS
+    log_event PHASE_START "action=$action"
+    for repo in "${repos[@]}"; do
+      run_action "$repo" "$action"
+    done
+    log_event PHASE_END "action=$action" "status=success" "exit_code=0" \
+      "duration_seconds=$((SECONDS - phase_started))"
+    active_phase=
   done
 }
 
+log_file= active_command= active_phase= run_started=0 command_started=0 phase_started=0
 main "$@"
