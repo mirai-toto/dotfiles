@@ -117,5 +117,11 @@ else
 fi
 
 # Android SDK (Linux, for Flutter builds)
-export ANDROID_HOME="$HOME/Android/Sdk"
-export PATH="$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools"
+if [[ -d "${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk" ]]; then
+  export ANDROID_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk"
+elif [[ -d "$HOME/Android/Sdk" ]]; then
+  export ANDROID_HOME="$HOME/Android/Sdk"
+fi
+if [[ -n "$ANDROID_HOME" ]]; then
+  export PATH="$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools"
+fi
