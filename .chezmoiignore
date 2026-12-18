@@ -4,10 +4,8 @@
 secrets.example
 gitconfig_local.example
 gitconfig_work.example
-Brewfile
-CargoPackages
 install.sh
-install-cargo-packages.sh
+migrate.sh
 apply.sh
 publish.sh
 tests/

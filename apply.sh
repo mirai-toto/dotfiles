@@ -1,7 +1,6 @@
 #!/bin/bash
 # Deploy dotfiles from the repo to the machine (repo → machine).
 # Deploy the current checkout without pulling or pushing Git changes.
-# Does: chezmoi apply → OpenCode plugin update
 
 set -euo pipefail
 
@@ -24,6 +23,5 @@ fi
 
 echo "Applying dotfiles with chezmoi..."
 chezmoi apply --source "$SCRIPT_DIR"
-opencode plugin update || exit 1
 
 echo "Done."

@@ -9,8 +9,10 @@ export XDG_CONFIG_HOME="$HOME/.config"
 export ZINIT_HOME="${XDG_DATA_HOME:-${HOME}/.local/share}/zinit/zinit.git"
 export PATH="$HOME/.local/bin:$PATH"
 export PATH="$HOME/.cargo/bin:$PATH"
-export PATH="$(brew --prefix)/bin:$PATH"
-export PATH="$(brew --prefix rustup)/bin:$PATH"
+if command -v brew >/dev/null; then
+  export PATH="$(brew --prefix)/bin:$PATH"
+  export PATH="$(brew --prefix rustup)/bin:$PATH"
+fi
 export PATH="/snap/bin:$PATH"
 export EDITOR='nvim'
 export SUDO_EDITOR=$(which nvim)

@@ -1,16 +1,15 @@
 # dotfiles
 
-Personal development environment for WSL2 (Ubuntu), managed with [chezmoi](https://chezmoi.io) and [Homebrew](https://brew.sh).
+Personal development configuration for Linux and WSL2, managed with [chezmoi](https://chezmoi.io).
 
 This repo sets up:
 
-- 📦 **Dependencies** — CLI tools via Homebrew (`Brewfile`) and Cargo (`CargoPackages`)
 - 🐚 **Zsh** — zinit + powerlevel10k, aliases, key bindings
 - 🖥️ **Tmux** — full config split across focused files + plugins
 - 📝 **Neovim** — LazyVim-based editor config
 - 🔧 **Local bin scripts** — productivity scripts deployed to `~/.local/bin/`
 
-> Setting up a fresh Linux machine? Use [linux-setup](https://github.com/mirai-toto/linux-setup) — it handles distro dependencies, Rust, npm globals, WSL configuration, and calls this repo's `install.sh` automatically.
+> Setting up a fresh Linux machine? Use [linux-setup](https://github.com/mirai-toto/linux-setup) to install tools and plugins, configure the host, and apply these dotfiles.
 
 ---
 
@@ -24,7 +23,7 @@ Install any private dotfiles profiles you use after setting up the public tools.
 
 ### First install
 
-Clone anywhere you like, then run `install.sh`:
+On a machine with chezmoi already installed, clone anywhere you like, then run `install.sh`:
 
 ```bash
 git clone https://github.com/mirai-toto/dotfiles.git
@@ -32,16 +31,9 @@ cd dotfiles
 ./install.sh
 ```
 
-`install.sh` does the following:
+`install.sh` applies the checkout with chezmoi. If you don’t already have a chezmoi config, it sets this checkout as the default source so you can run commands like `chezmoi diff` from anywhere. It does not install packages or change system settings.
 
-1. Installs Homebrew if not already present
-2. Installs all packages from `Brewfile`
-3. Ensures a stable Rust toolchain is available and installs packages from `CargoPackages` with Cargo
-4. Applies dotfiles with chezmoi
-5. Changes the default shell to Homebrew's zsh
-6. Clones TPM (tmux plugin manager)
-7. Installs Flutter to `~/.local/share/flutter`
-8. Installs the shared OpenCode plugins (Skills and GitLab Pipelines)
+If you’re upgrading an older checkout and need to clean up obsolete source directories or convert the old installer-generated chezmoi config, run `bash migrate.sh` separately.
 
 After install, restart your terminal or run `exec zsh`. Tmux plugins install automatically on first launch.
 
@@ -114,7 +106,7 @@ The service skips overlapping runs, fails rather than prompting Git for credenti
 After updating all registered repos, deploy the wrapper and service files locally and reload systemd without starting a sync cycle:
 
 ```bash
-chezmoi apply ~/.local/bin/dotfiles-sync ~/.local/bin/dotfiles-auto-sync \
+chezmoi apply --source "$PWD" ~/.local/bin/dotfiles-sync ~/.local/bin/dotfiles-auto-sync \
   ~/.local/share/zsh/site-functions/_dotfiles-sync \
   ~/.config/systemd/user/dotfiles-auto-sync.service \
   ~/.config/systemd/user/dotfiles-auto-sync.timer
@@ -127,9 +119,9 @@ Run isolated workflow checks with `bash tests/sync.sh /path/to/personal-dotfiles
 
 ## 📦 Dependencies
 
-Homebrew packages are declared in `Brewfile`; Cargo packages (currently Ortie, the OAuth token helper for Himalaya) are declared in `CargoPackages`, one crate per line. Running `./install.sh` installs both lists; `./apply.sh` only pulls and applies dotfiles and updates OpenCode plugins.
+[linux-setup](https://github.com/mirai-toto/linux-setup) owns the Homebrew and Cargo package lists and installs the shared OpenCode and Tmux plugins.
 
-`./install.sh` installs Skills and GitLab Pipelines. `./apply.sh` updates installed OpenCode plugins. Private OpenCode settings belong to their respective private profiles.
+Run `opencode plugin update` explicitly to update installed OpenCode plugins. Private OpenCode settings belong to their respective private profiles.
 
 **Notable CLI tools:** fzf, fd, bat, ripgrep, eza, zoxide, lazygit, uv, tldr, yazi, age, rbw
 
@@ -221,7 +213,7 @@ win-notify "Build finished" "All checks passed."
 
 Requires Windows PowerShell (`powershell.exe`) on the WSL PATH and Windows interop enabled. The helper uses Windows' built-in toast API, not BurntToast. On first use it registers **WSL Notifications** under the current Windows user's `HKCU\Software\Classes\AppUserModelId\Dotfiles.WSLNotify` key; no administrator access or Windows-side script installation is needed. Windows notification settings and Do Not Disturb still control delivery. A successful exit means Windows accepted the request, not that a banner was visibly displayed. Notifications have no click action.
 
-Deploy only this command with `chezmoi apply ~/.local/bin/win-notify`. Run isolated checks with `bash tests/win-notify.sh`.
+From this checkout, deploy only this command with `chezmoi apply --source "$PWD" ~/.local/bin/win-notify`. Run isolated checks with `bash tests/win-notify.sh`.
 
 ---
 
