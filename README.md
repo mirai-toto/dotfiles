@@ -33,7 +33,7 @@ cd dotfiles
 
 `install.sh` applies the checkout with chezmoi. If you don’t already have a chezmoi config, it sets this checkout as the default source so you can run commands like `chezmoi diff` from anywhere. It does not install packages or change system settings.
 
-If you’re upgrading an older checkout and need to clean up obsolete source directories or convert the old installer-generated chezmoi config, run `bash migrate.sh` separately.
+To clean up an older install, run `./apply.sh` first so Zsh can initialize Homebrew on its own, then run `bash migrate.sh` separately. The migration removes the old Homebrew line from `~/.profile`, cleans up obsolete empty source directories, and converts the old installer-generated chezmoi config when present.
 
 After install, restart your terminal or run `exec zsh`. Tmux plugins install automatically on first launch.
 

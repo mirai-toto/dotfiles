@@ -23,6 +23,16 @@ migrate_legacy_chezmoi_config() {
   esac
 }
 
+remove_legacy_homebrew_init() {
+  local profile="$HOME/.profile"
+  local legacy_line='eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"'
+  if [ -f "$profile" ] && [ ! -L "$profile" ] && grep -Fxq -- "$legacy_line" "$profile"; then
+    sed -i '\|^eval "\$(/home/linuxbrew/\.linuxbrew/bin/brew shellenv)"$|d' "$profile"
+    echo "Removed the old Homebrew initialization from $profile"
+    changed=true
+  fi
+}
+
 for old_dir in dot_claude dot_config/ai dot_config/opencode dot_config dot_local/share/glab-failed-logs dot_local/share dot_local; do
   source_dir="$SCRIPT_DIR/$old_dir"
   if [ -d "$source_dir" ]; then
@@ -33,6 +43,7 @@ for old_dir in dot_claude dot_config/ai dot_config/opencode dot_config dot_local
 done
 
 migrate_legacy_chezmoi_config
+remove_legacy_homebrew_init
 if [ "$changed" = false ]; then
   echo "No migration needed."
 fi
