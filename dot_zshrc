@@ -10,7 +10,7 @@ elif [[ -x /home/linuxbrew/.linuxbrew/bin/brew ]]; then
   eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv zsh)"
 fi
 # Recover the current shell's defaults if the terminal inherited a stale FPATH.
-if ! autoload +X is-at-least compinit 2>/dev/null; then
+if ! (autoload -Uz +X is-at-least compinit) 2>/dev/null; then
   fpath+=("${(@f)$(env -u FPATH "/proc/$$/exe" -fc 'print -rl -- "${fpath[@]}"')}")
 fi
 # Don't pass version-specific function paths to child shells.
