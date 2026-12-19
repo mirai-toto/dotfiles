@@ -12,4 +12,13 @@ fi
 
 export GIT_TERMINAL_PROMPT=0
 export DOTFILES_SYNC_TRIGGER=automatic
-"$HOME/.local/bin/dotfiles-sync"
+
+mode_file="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/auto-sync-mode"
+mode=full
+if [ -f "$mode_file" ]; then
+  mode=$(<"$mode_file")
+fi
+case "$mode" in
+  apply|publish|full) "$HOME/.local/bin/dotfiles-sync" "$mode" ;;
+  *) echo "Invalid automatic sync mode in $mode_file: $mode" >&2; exit 2 ;;
+esac

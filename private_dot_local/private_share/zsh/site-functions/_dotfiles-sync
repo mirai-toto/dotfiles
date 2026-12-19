@@ -1,3 +1,11 @@
 #compdef dotfiles-sync
 
-_arguments '1:action:(publish apply)'
+if [[ $words[2] == auto ]]; then
+  if [[ $words[3] == enable ]]; then
+    _arguments '3:mode:(apply publish full)'
+  else
+    _arguments '2:timer action:(enable disable status)'
+  fi
+else
+  _arguments '1:action:(apply publish full auto)'
+fi

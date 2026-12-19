@@ -7,7 +7,7 @@ public_repo=$(dirname "$(dirname "$(realpath "$0")")")
 temporary=$(mktemp -d "${TMPDIR:-/tmp/opencode}/dotfiles-sync-test.XXXXXX")
 trap 'rm -rf -- "$temporary"' EXIT
 export HOME="$temporary/home" TRACE="$temporary/trace" STATE="$temporary/state"
-export XDG_CACHE_HOME="$temporary/cache"
+export XDG_CACHE_HOME="$temporary/cache" XDG_CONFIG_HOME="$HOME/.config"
 unset DOTFILES_SYNC_TRIGGER
 mkdir -p "$HOME/.config/chezmoi/profiles" "$temporary/bin" "$STATE"
 export PATH="$temporary/bin:$PATH"
@@ -53,6 +53,10 @@ EOF
 cat > "$temporary/bin/opencode" <<'EOF'
 #!/bin/bash
 printf 'opencode %s\n' "$*" >> "$TRACE"
+EOF
+cat > "$temporary/bin/systemctl" <<'EOF'
+#!/bin/bash
+printf 'systemctl %s\n' "$*" >> "$TRACE"
 EOF
 chmod +x "$temporary/bin/"*
 
@@ -255,5 +259,35 @@ reset_case
 flock "$XDG_RUNTIME_DIR/dotfiles-auto-sync.lock" \
   bash "$public_repo/private_dot_local/bin/executable_dotfiles-auto-sync"
 test ! -s "$TRACE"
+
+# Timer commands save the mode without running a sync in the caller.
+sync="$public_repo/private_dot_local/bin/executable_dotfiles-sync"
+auto_sync="$public_repo/private_dot_local/bin/executable_dotfiles-auto-sync"
+reset_case
+bash "$sync" auto enable
+test "$(cat "$XDG_CONFIG_HOME/dotfiles/auto-sync-mode")" = apply
+grep -qx 'systemctl --user enable --now dotfiles-auto-sync.timer' "$TRACE"
+assert_absent '\.sh$'
+
+reset_case
+bash "$auto_sync"
+printf 'public/apply.sh\nprivate/apply.sh\n' > "$temporary/expected"
+diff -u "$temporary/expected" "$TRACE"
+
+reset_case
+bash "$sync" auto enable full
+bash "$sync" auto disable
+grep -qx 'systemctl --user disable --now dotfiles-auto-sync.timer' "$TRACE"
+bash "$sync" auto enable
+bash "$sync" auto status > "$temporary/output"
+grep -qx 'Automatic sync mode: full' "$temporary/output"
+grep -q '^systemctl --user show dotfiles-auto-sync.timer ' "$TRACE"
+expect_failure "$sync" auto enable invalid
+test "$(cat "$XDG_CONFIG_HOME/dotfiles/auto-sync-mode")" = full
+
+reset_case
+bash "$auto_sync"
+printf 'public/publish.sh\nprivate/publish.sh\npublic/apply.sh\nprivate/apply.sh\n' > "$temporary/expected"
+diff -u "$temporary/expected" "$TRACE"
 echo 'PASS: dotfiles-sync discovery, actions, and failure handling'
-echo 'PASS: sync log metadata, permissions, statuses, discovery failures, and automatic origin'
+echo 'PASS: sync logs, automatic mode, and timer controls'

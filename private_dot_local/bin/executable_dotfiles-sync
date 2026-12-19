@@ -4,8 +4,68 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: dotfiles-sync [publish|apply]"
-  echo "Without arguments: publish all repos (commit and push), then apply all repos."
+  cat <<'EOF'
+Usage: dotfiles-sync [apply|publish|full]
+       dotfiles-sync auto enable [apply|publish|full]
+       dotfiles-sync auto disable|status
+
+  apply    Deploy current checkouts without Git operations.
+  publish  Capture changes, commit, pull, and push.
+  full     Publish all repos, then apply all repos (manual default).
+
+  auto enable   Start the timer and save its mode (apply by default).
+  auto disable  Stop and disable the timer.
+  auto status   Show the configured mode and timer state.
+EOF
+}
+
+manage_timer() {
+  local timer=dotfiles-auto-sync.timer config_dir mode_file mode
+  config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles"
+  mode_file="$config_dir/auto-sync-mode"
+
+  case "${1:-}" in
+    enable)
+      mode=${2:-apply}
+      if [ "$#" -eq 1 ] && [ -f "$mode_file" ]; then
+        mode=$(<"$mode_file")
+      fi
+      case "$mode" in
+        apply|publish|full) ;;
+        *) echo "Invalid automatic sync mode: $mode" >&2; return 2 ;;
+      esac
+      if [ "$#" -le 2 ]; then
+        local temporary
+        mkdir -p "$config_dir"
+        temporary=$(mktemp "$config_dir/.auto-sync-mode.XXXXXX")
+        printf '%s\n' "$mode" > "$temporary"
+        mv -fT -- "$temporary" "$mode_file"
+        systemctl --user enable --now "$timer"
+        printf 'Automatic sync mode: %s\n' "$mode"
+        return
+      fi
+      ;;
+    disable)
+      if [ "$#" -eq 1 ]; then
+        systemctl --user disable --now "$timer"
+        return
+      fi
+      ;;
+    status)
+      if [ "$#" -eq 1 ]; then
+        if [ -f "$mode_file" ]; then
+          mode=$(<"$mode_file")
+          printf 'Automatic sync mode: %s\n' "$mode"
+        else
+          echo "No saved mode. 'auto enable' defaults to apply; legacy timers use full."
+        fi
+        systemctl --user show "$timer" -p UnitFileState -p ActiveState -p NextElapseUSecMonotonic
+        return
+      fi
+      ;;
+  esac
+  usage >&2
+  return 2
 }
 
 log_event() {
@@ -101,6 +161,11 @@ run_action() {
 main() {
   local action registration repo public_repo mode=full
   local -a repos actions=(publish apply)
+  if [ "${1:-}" = auto ]; then
+    shift
+    manage_timer "$@"
+    return
+  fi
   if [ "$#" -gt 1 ]; then
     usage >&2
     return 2
@@ -108,6 +173,7 @@ main() {
   if [ "$#" -eq 1 ]; then
     case "$1" in
     publish | apply) mode=$1; actions=("$1") ;;
+    full) ;;
     -h | --help) usage; return 0 ;;
     *) usage >&2; return 2 ;;
     esac

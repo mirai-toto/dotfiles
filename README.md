@@ -62,7 +62,7 @@ Capture edited live files and publish them (machine → repo):
 To sync this repository and all registered private dotfiles profiles from anywhere, use the installed `dotfiles-sync` command:
 
 ```bash
-dotfiles-sync          # full cycle: publish all repos, then apply all repos
+dotfiles-sync full     # publish all repos, then apply all repos (also the default)
 dotfiles-sync publish  # capture, commit, pull with rebase, and push each repo
 dotfiles-sync apply    # deploy each current checkout locally (no Git operations)
 ```
@@ -72,10 +72,9 @@ Each private installer registers its checkout as a symlink under `~/.config/dotf
 With no arguments, `dotfiles-sync` **commits and pushes** managed changes in all
 registered repos before applying any of them. A failed publish prevents the
 entire apply phase; earlier repos may already have been published. Required
-scripts are checked before the first publish. Explicit actions still run only
-that phase. Automatic syncing calls the same no-argument full-cycle command.
+scripts are checked before the first publish.
 
-Every valid `dotfiles-sync` invocation writes its own owner-only
+Every sync run writes its own owner-only
 log in `${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles-sync/` and prints the log path.
 Logs record UTC timestamps, the operating-system user/UID and host, origin
 (`manual` by default, `automatic` from `dotfiles-auto-sync`), process IDs, each
@@ -93,15 +92,18 @@ Logs are retained until you remove them; they are cache files, not synced
 dotfiles. SIGINT/SIGTERM are logged when handled; abrupt process termination
 (such as SIGKILL or power loss) can leave a log without a `RUN_END` entry.
 
-Zsh completes `dotfiles-sync` with `publish` and `apply`. An optional systemd user timer can run `publish` followed by `apply` two minutes after the user manager starts and every three hours thereafter. **It is installed but not enabled automatically:** unattended `publish` commits and pushes live changes, so first publish migration commits, verify private profiles in a fresh shell, and check that managed destinations do not overlap. To run at WSL boot rather than only after login, enable user lingering; then enable the timer:
+The systemd user timer runs two minutes after the user manager starts and every three hours thereafter. It is installed but disabled by default.
 
 ```bash
-loginctl enable-linger "$USER"
-systemctl --user enable --now dotfiles-auto-sync.timer
-systemctl --user list-timers dotfiles-auto-sync.timer
+dotfiles-sync auto enable          # use the saved mode, or apply on first use
+dotfiles-sync auto enable full     # publish, then apply automatically
+dotfiles-sync auto status
+dotfiles-sync auto disable
 ```
 
-The service skips overlapping runs, fails rather than prompting Git for credentials, and stops before `apply` if `publish` fails. Inspect failures with `journalctl --user -u dotfiles-auto-sync.service`; disable it with `systemctl --user disable --now dotfiles-auto-sync.timer`.
+`auto enable` also accepts `apply` or `publish`. The selected mode persists across disable and enable. Previously enabled timers without a saved mode retain their full cycle until a mode is set through `dotfiles-sync`. Apply-only deploys the current checkouts without pulling from Git. Unattended `publish` and `full` commit and push changes; verify your profile registrations before enabling either. To run at WSL boot rather than after login, use `loginctl enable-linger "$USER"`.
+
+The service skips overlapping runs, fails rather than prompting Git for credentials, and stops before `apply` if `publish` fails. Inspect failures with `journalctl --user -u dotfiles-auto-sync.service`.
 
 After updating all registered repos, deploy the wrapper and service files locally and reload systemd without starting a sync cycle:
 
